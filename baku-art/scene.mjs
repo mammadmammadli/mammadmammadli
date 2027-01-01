@@ -723,9 +723,260 @@ function searchlight(x, y, angle, spread, power, sky) {
     }
   }
 }
+// A projector on the rightmost Flame Tower.
+// Mirror one wing to build the full silhouette on the projector.
+function batStencil() {
+  // The cape-like lower edge and ears are only a few pixels wide at profile size.
+  // Sample them at four times the scene resolution for a clean contour.
+  const wing = [
+    [0, -5.9],
+    [1.25, -6.1],
+    [2.5, -10.85],
+    [2.6, -5.3],
+    [3.4, -4.55],
+    [4.65, -4.15],
+    [5.9, -4.2],
+    [6.85, -4.95],
+    [7, -6.65],
+    [6.45, -8.35],
+    [5.15, -10.15],
+    [7.45, -9.5],
+    [10, -8.3],
+    [12.3, -6.7],
+    [14.5, -4.6],
+    [16, -2],
+    [16.55, 0.4],
+    [15, 2.6],
+    [13.5, 4.1],
+    [11.7, 7.1],
+    [11.35, 5.45],
+    [10.9, 4.35],
+    [10.2, 3.75],
+    [9.2, 3.7],
+    [8.45, 4.3],
+    [7.6, 5.75],
+    [7.1, 7.65],
+    [6.5, 6.2],
+    [5.85, 5.7],
+    [4.9, 5.6],
+    [3.75, 6.1],
+    [2.75, 7],
+    [1.45, 9],
+    [0, 12.2],
+  ];
+  const points = [
+    ...wing,
+    ...wing
+      .slice(1, -1)
+      .reverse()
+      .map(([x, y]) => [-x, y]),
+  ];
+  const size = 160,
+    mask = new Uint8Array(size * size);
+  for (let j = 0; j < size; j++) {
+    const y = (j + 0.5) / 4 - 20;
+    const crossings = [];
+    points.forEach(([x1, y1], i) => {
+      const [x2, y2] = points[(i + 1) % points.length];
+      if (y1 > y !== y2 > y) crossings.push(x1 + ((x2 - x1) * (y - y1)) / (y2 - y1));
+    });
+    crossings.sort((a, b) => a - b);
+    for (let i = 0; i < crossings.length; i += 2) {
+      const start = round(4 * (20 + crossings[i]));
+      const end = round(4 * (20 + crossings[i + 1]));
+      mask.fill(1, j * size + start, j * size + end);
+    }
+  }
+  return function coverage(x, y) {
+    const left = round(4 * (x + 19.5)),
+      top = round(4 * (y + 19.5));
+    let covered = 0;
+    for (let j = top; j < top + 4; j++) {
+      for (let i = left; i < left + 4; i++) covered += mask[j * size + i] || 0;
+    }
+    return covered / 16;
+  };
+}
+const stencil = batStencil();
+const lampX = 173,
+  lampY = 52;
+
+function signal(t, sky) {
+  const a = t * TAU;
+  // The light softens behind a passing cloud, then comes up just
+  // before the gold wings open in the calendar.
+  const strength = 1 - 0.67 * smooth((t - 0.16) / 0.15) * (1 - smooth((t - 0.36) / 0.13));
+  const cx = 214 + 2.1 * sin(a),
+    cy = 21.8 + 0.78 * sin(a * 2 + 0.15);
+  const dx = cx - lampX,
+    dy = cy - lampY,
+    reach = Math.hypot(dx, dy);
+  const radius = 18.7;
+  const lens = 0xf4fcff;
+  for (let y = 0; y < 67; y++) {
+    for (let x = 135; x <= 252; x++) {
+      const k = y * W + x;
+      if (buf[k] !== sky[k]) continue;
+      const u = x - lampX,
+        v = y - lampY;
+      const z = (u * dx + v * dy) / (reach * reach);
+      const lateral = (u * dy - v * dx) / reach;
+      const ex = x - cx,
+        ey = y - cy;
+      const d = Math.hypot(ex, ey * 1.16);
+      let color = buf[k];
+      const mist =
+        d <= radius + 1 || (z >= 0 && z < 1 && abs(lateral) < 28)
+          ? clouds(x + 6 * sin(a), y * 1.5 + 24)
+          : 0;
+      const halo = clamp(1 - (d - radius) / 19);
+      const spill = clamp(1 - Math.hypot(x - 157, y - 29) / 28);
+      color = mix(
+        color,
+        0x92c3ef,
+        halo * halo * 0.48 * strength + spill * spill * (0.53 + 0.35 * strength),
+      );
+      if (z >= 0 && z < 1) {
+        // The beam widens toward the disk. Fine shafts of
+        // scattered light remain visible between the two brighter edges.
+        const w = 1.8 + z * (radius * 0.99 - 1.8);
+        const f = abs(lateral / w);
+        const edge = clamp(1 - abs(f - 0.94) * 14);
+        const ray = clamp(1 - abs(f - 0.55) * 13);
+        const core = clamp(1 - f ** 4);
+        const glow = clamp(1 - f / 1.48) ** 2;
+        const light = (0.31 * core + 0.46 * edge + 0.18 * ray + 0.22 * glow) * (0.7 + 0.55 * mist);
+        color = mix(color, 0xc1ddfd, clamp(light * strength));
+      }
+      if (d <= radius + 0.45) {
+        const cover = stencil(ex, ey);
+        const dark = mix(0x05111f, 0x26405b, clamp(mist * 0.6 + ey * 0.012));
+        const light = mix(lens, 0x9fc2df, 0.27 * mist);
+        color = mix(
+          color,
+          mix(light, dark, cover),
+          (0.99 - 0.045 * cover) * strength * smooth((radius + 0.45 - d) / 0.95),
+        );
+      }
+      const bloom = clamp(1 - Math.hypot(u, v) / 9);
+      buf[k] = mix(color, lens, bloom * bloom * strength * 0.98);
+    }
+  }
+  // Short projecting ledges follow the sloping tower roof.
+  poly(
+    [
+      [152, 40],
+      [165, 40],
+      [161, 43],
+      [157, 44],
+      [152, 45],
+    ],
+    0x040910,
+  );
+  rect(153, 39, 9, 1, 0x0b1521);
+  rect(161, 40, 4, 1, 0x7196ae);
+  const x = lampX,
+    y = lampY;
+  poly(
+    [
+      [x - 7, y + 4],
+      [x + 2, y + 4],
+      [x - 1, y + 8],
+      [x - 4, y + 8],
+    ],
+    ink,
+  );
+  rect(x - 5, y + 3, 5, 1, 0x4e6579);
+  rect(x - 5, y + 1, 4, 3, ink);
+  line(x - 5, y + 1, x - 2, y - 1, 0x253c4d);
+  line(x - 2, y - 1, x, y + 2, 0x92b2c2);
+  line(x - 2, y - 2, x + 1, y + 2, mix(0x789cb2, lens, strength));
+  watcher(t);
+}
+
+function watcher(t) {
+  // Facing the beam. Wind moves the hem while the shoulders and boots stay fixed.
+  const black = 0x01050a,
+    rim = 0x587689;
+  const t0 = TAU * t;
+  const sway = round(1.5 * sin(3 * t0) + 0.7 * sin(7 * t0));
+  const lift = round(sin(4 * t0 + 0.6) + 0.5 * sin(9 * t0));
+  poly(
+    [
+      [156, 24],
+      [154, 25],
+      [151, 29],
+      [148 + sway, 31 + lift],
+      [145 + sway, 33 + lift],
+      [146 + sway, 34 + lift],
+      [146 + sway, 36 + lift],
+      [149 + sway, 35 + lift],
+      [151, 37],
+      [154, 36],
+      [157, 37],
+      [159, 26],
+    ],
+    black,
+  );
+  path(
+    [
+      [155, 26],
+      [152, 31],
+      [148 + sway, 33 + lift],
+    ],
+    0x0e1b2a,
+  );
+  path(
+    [
+      [154, 25],
+      [152, 27],
+      [149, 30 + lift],
+      [145 + sway, 33 + lift],
+    ],
+    0x1a3248,
+  );
+  // Cowl, shoulder, gauntlet and the forward leg in profile.
+  rect(156, 20, 4, 4, black);
+  rect(156, 18, 1, 3, black);
+  px(155, 20, 0x345068);
+  rect(159, 18, 1, 3, black);
+  rect(157, 23, 2, 2, black);
+  px(160, 22, black);
+  poly(
+    [
+      [156, 24],
+      [159, 24],
+      [161, 26],
+      [160, 30],
+      [160, 32],
+      [159, 32],
+      [160, 38],
+      [161, 38],
+      [161, 39],
+      [158, 39],
+      [157, 33],
+      [155, 39],
+      [153, 39],
+      [155, 31],
+      [154, 27],
+    ],
+    black,
+  );
+  px(159, 21, 0x91b5c7);
+  path(
+    [
+      [160, 24],
+      [162, 26],
+      [161, 29],
+    ],
+    rim,
+  );
+  line(161, 33, 161, 36, 0x456279);
+}
+
 function motion(t, sky) {
   const rand = random(2052);
-  searchlight(172, 75, 0.34 + 0.41 * sin(TAU * t + 0.7), 14, 0.38, sky);
+  signal(t, sky);
   searchlight(423, 78, -0.43 - 0.49 * sin(TAU * t + 1.35), 17, 0.42, sky);
   searchlight(463, 72, 0.29 + 0.31 * sin(TAU * t * 2 + 1.7), 12, 0.26, sky);
   // The lamps have different electrical phases.

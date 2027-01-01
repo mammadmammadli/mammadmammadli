@@ -80,3 +80,17 @@ test('All screenshot tiles are intact between passes, and frame 250 loops exactl
   assert.equal(new Set(days.values()).size, 6);
   assert.deepEqual(start, frame(FRAMES));
 });
+test('The tower signal lights up before the calendar wings spread again', () => {
+  const draw = makeScene(snapshot);
+  // Compare a lit part of the projection with the unlit center of its stencil.
+  function contrast(frame) {
+    const pixels = draw(frame);
+    const blue = (x, y) => pixels[y * W + x] & 255;
+    return blue(214, 10) - blue(214, 22);
+  }
+  const full = contrast(0),
+    dim = contrast(82),
+    returning = contrast(125);
+  assert.ok(full > 150 && returning > 150);
+  assert.ok(dim > 20 && dim < full * 0.65);
+});
