@@ -34,16 +34,16 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-fund --no-audit
           npm test
-      - name: Render the public contribution calendar
+      - name: Render both skylines from one public calendar
         working-directory: baku-art
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: npm run refresh
       - name: Commit only changed artwork
         run: |
-          git add -- assets/baku-noir.gif assets/baku-noir.png
+          git add -- assets/baku-weekday.gif assets/baku-weekday.png assets/baku-weekend.gif assets/baku-weekend.png
           if git diff --cached --quiet; then exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Refresh Baku contribution banner"
+          git commit -m "Refresh weekday and weekend contribution artwork"
           git push
