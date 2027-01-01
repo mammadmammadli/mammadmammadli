@@ -2,7 +2,7 @@
 // Each point in this coordinate system is a 2 × 2 block in the final file.
 export const W = 580,
   H = 234,
-  FRAMES = 250,
+  FRAMES = 375,
   FPS = 25;
 const TAU = Math.PI * 2;
 const { sin, cos, sqrt, floor, abs, min, max, round, pow, PI } = Math;
@@ -265,6 +265,8 @@ const mono = {
   X: '11110a040a1111',
   Y: '11110a04040404',
   Z: '1f01020408101f',
+  '→': '0004021f020400',
+  '•': '0000000c0c0000',
   ',': '00000000000604',
   ' ': '00000000000000',
 };
@@ -680,9 +682,10 @@ function silhouette(row, d, phase) {
   const b = poses[level + 1][row][d] === '#' ? 1 : 0;
   return a + (b - a) * blend;
 }
+const gridLeft = (rows) => round((W - 10 * rows[0].length) / 2) + 1;
 function grid(t, rows) {
   const n = rows[0].length,
-    left = round((W - 10 * n) / 2) + 1;
+    left = gridLeft(rows);
   const sec = t * 10;
   for (let i = 0; i < n; i++) {
     const x = left + 10 * i,
@@ -707,6 +710,143 @@ function grid(t, rows) {
     }
   }
 }
+
+const accent = 0xffc356,
+  pale = 0xffebaa,
+  white = 0xf1f5ed,
+  silver = 0xa6bdcc;
+const backdrop = 0x070f16;
+const statCenter = 326;
+const shortDate = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+});
+const stamp = (date) => shortDate.format(new Date(date + 'T00:00:00Z')).toUpperCase();
+const widthOf = (text) => text.length * 7 - 2 * (text.split(',').length - 1);
+
+// The 30 bars sweep left to right across the end and start of the loop.
+function cursor(sec) {
+  return (sec < 3 ? sec + 3.06 : sec - 11.94) * 6.65;
+}
+
+function footer(opacity, draw) {
+  if (!opacity) return;
+  if (opacity === 1) return draw();
+  const start = 208 * W;
+  const bottom = buf.slice(start);
+  draw();
+  for (let k = 0; k < bottom.length; k++) {
+    if (buf[start + k] !== bottom[k]) buf[start + k] = mix(bottom[k], buf[start + k], opacity);
+  }
+}
+
+function words(parts) {
+  const width = parts.reduce((sum, [text]) => sum + widthOf(text), 0);
+  let x = statCenter - round(width / 2);
+  for (const [text, color] of parts) {
+    label(x, 214, text, color);
+    x += widthOf(text);
+  }
+}
+
+function recentChart(sec, { recent, monthly }) {
+  const text = monthly.toLocaleString('en-US');
+  const desc = ' IN THE LAST 30 DAYS';
+  const plotWidth = recent.length * 3 + 12;
+  const x = statCenter - round((plotWidth + widthOf(text + desc)) / 2);
+  const rise = sec < 3 ? 1 : clamp((sec - 10.68) / 1.3);
+  const top = max(1, ...recent);
+  recent.forEach((count, i) => {
+    const height = ((12 * count) / top) * smooth((rise * 1.3 - i / recent.length) * 3.3);
+    const h = count && height ? max(1, round(height)) : 0;
+    const bar = count === top ? accent : mix(0x4ba07f, 0x90f1ae, count / top);
+    const light = clamp(1 - abs(cursor(sec) - i) / 2.25);
+    const color = h ? mix(bar, 0xfff8cf, light * 0.88) : 0x385972;
+    rect(x + i * 3, 222 - max(h, 1), 2, max(h, 1), color);
+  });
+  label(x + plotWidth, 214, text, accent);
+  label(x + plotWidth + widthOf(text), 214, desc, silver);
+}
+
+function highlightStreak(sec, opacity, left, rows, streak) {
+  const { length, first, last } = streak;
+  const step = min(0.098, 2.2 / length);
+  for (let i = 0; i < length; i++) {
+    const elapsed = sec - 2.96 - i * step;
+    const power = smooth(elapsed / 0.23) * opacity;
+    if (!power) break;
+    const cell = streak.cell + i;
+    const week = floor(cell / 7),
+      day = cell % 7;
+    const x = left + 10 * week,
+      y = 135 + 10 * day;
+    const flash = 1 - smooth((elapsed - 0.1) / 0.42);
+    const base = buf[(y + 4) * W + x + 4];
+    const color = mix(0xe9a039, 0xffdc76, Number(rows[day][week]) / 4);
+    tile(
+      x,
+      y,
+      mix(base, mix(color, 0xfff5ce, flash), power),
+      mix(base, pale, power),
+      mix(backdrop, 0x6c4611, power),
+    );
+  }
+  footer(opacity, () =>
+    words([
+      ['BEST STREAK ', silver],
+      [length + (length === 1 ? ' DAY' : ' DAYS'), accent],
+      ['   ' + stamp(first) + (length > 1 ? ' → ' + stamp(last) : ''), white],
+    ]),
+  );
+}
+
+function highlightPeak(sec, opacity, left, { cell, count, date }) {
+  const x = left + 10 * floor(cell / 7),
+    y = 135 + 10 * (cell % 7);
+  const pulse = (1 + cos((TAU * (sec - 7.53)) / 1.42)) / 2;
+  const color = mix(accent, 0xfff3b6, pulse);
+  const base = buf[(y + 4) * W + x + 4];
+  tile(x, y, mix(base, color, opacity), mix(base, 0xffedb2, opacity), mix(backdrop, 0x8a5218, opacity));
+  const dist = round(3 + 3 * pulse),
+    power = opacity * (0.55 + 0.45 * pulse);
+  for (const a of [-1, 1])
+    for (const b of [-1, 1]) {
+      const u = x + (a === 1 ? 7 : 0) + a * dist;
+      const v = y + (b === 1 ? 7 : 0) + b * dist;
+      const corner = mix(buf[v * W + u], pale, power);
+      line(u, v, u - 3 * a, v, corner);
+      line(u, v, u, v - 3 * b, corner);
+    }
+  footer(opacity, () =>
+    words([
+      ['PEAK DAY  ', silver],
+      [stamp(date), white],
+      [' • ' + count.toLocaleString('en-US'), accent],
+      [count === 1 ? ' CONTRIBUTION' : ' CONTRIBUTIONS', silver],
+    ]),
+  );
+}
+
+function paintStats(sec, { rows, stats }) {
+  const left = gridLeft(rows);
+  const up = (start, duration) => smooth((sec - start) / duration);
+  const streak = up(2.68, 0.49) * (1 - up(6.32, 0.55));
+  const peak = up(6.91, 0.42) * (1 - up(9.95, 0.62));
+  const recent = stats.peak ? 1 - up(2.14, 0.49) + up(10.62, 0.66) : 1;
+  if (stats.peak && (streak || peak)) {
+    const darken = 0.285 * max(streak, peak);
+    for (let y = 134; y < 204; y++)
+      for (let x = left; x < W - left; x++) {
+        const k = y * W + x;
+        buf[k] = mix(buf[k], backdrop, darken);
+      }
+    if (streak) highlightStreak(sec, streak, left, rows, stats.streak);
+    if (peak) highlightPeak(sec, peak, left, stats.peak);
+  }
+  footer(recent, () => recentChart(sec, stats));
+}
+
 function searchlight(x, y, angle, spread, power, sky) {
   const aim = Math.tan(angle);
   for (let j = 0; j < y; j++) {
@@ -805,7 +945,7 @@ function signal(t, sky) {
   const a = t * TAU;
   // The light softens behind a passing cloud, then comes up just
   // before the gold wings open in the calendar.
-  const strength = 1 - 0.67 * smooth((t - 0.16) / 0.15) * (1 - smooth((t - 0.36) / 0.13));
+  const strength = 1 - 0.67 * smooth((t - 0.12) / 0.11) * (1 - smooth((t - 0.61) / 0.08));
   const cx = 214 + 2.1 * sin(a),
     cy = 21.8 + 0.78 * sin(a * 2 + 0.15);
   const dx = cx - lampX,
@@ -1070,7 +1210,11 @@ export function makeScene(data) {
     const t = ((i + FRAMES) % FRAMES) / FRAMES;
     buf.set(base);
     motion(t, skyBuffer);
-    grid(t, data.rows);
+    // Hold the grid clear for the two record highlights, preserving the speed of both strokes.
+    const sec = (t * FRAMES) / FPS;
+    const gridTime = sec < 3.26 ? sec : sec < 9.53 ? 3.26 + ((sec - 3.26) * 1.27) / 6.27 : sec - 5;
+    grid(gridTime / 10, data.rows);
+    paintStats(sec, data);
     return buf;
   };
 }

@@ -100,10 +100,10 @@ test('Missing, duplicate or inconsistent daily data stops a refresh', async () =
   cells.splice(31, 1);
   assert.throws(() => fromPublicCalendar(snapshot.login, page()));
 });
-test('All screenshot tiles are intact between passes, and frame 250 loops exactly', () => {
+test('All tiles are intact between highlights and the animation loops exactly', () => {
   const frame = makeScene(snapshot);
   const start = frame(0).slice();
-  const middle = frame(90).slice();
+  const middle = frame(172).slice();
   const days = new Map();
   snapshot.rows.forEach((row, j) =>
     [...row].forEach((v, i) => {
@@ -124,8 +124,27 @@ test('The tower signal lights up before the calendar wings spread again', () => 
     return blue(214, 10) - blue(214, 22);
   }
   const full = contrast(0),
-    dim = contrast(82),
-    returning = contrast(125);
+    dim = contrast(130),
+    returning = contrast(270);
   assert.ok(full > 150 && returning > 150);
   assert.ok(dim > 20 && dim < full * 0.65);
+});
+
+test('Gold highlights follow the streak and peak cell positions', () => {
+  const draw = makeScene(snapshot);
+  const { streak, peak } = snapshot.stats;
+  function highlights(frame) {
+    const pixels = draw(frame);
+    const left = Math.round((W - snapshot.rows[0].length * 10) / 2) + 1;
+    const gold = [];
+    for (let cell = 0; cell < snapshot.rows[0].length * 7; cell++) {
+      const x = left + 10 * Math.floor(cell / 7) + 4;
+      const y = 135 + 10 * (cell % 7) + 4;
+      if ((pixels[y * W + x] >> 16) > 220) gold.push(cell);
+    }
+    return gold;
+  }
+  const cells = Array.from({ length: streak.length }, (_, i) => streak.cell + i);
+  assert.deepEqual(highlights(150), cells);
+  assert.deepEqual(highlights(204), [peak.cell]);
 });
