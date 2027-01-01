@@ -11,6 +11,8 @@
     "node": ">=22"
   },
   "dependencies": {
+    "@fontsource/inter": "6.0.3",
+    "@napi-rs/canvas": "1.2.1",
     "omggif": "1.0.10",
     "pngjs": "7.0.0"
   }
