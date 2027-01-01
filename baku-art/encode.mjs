@@ -100,7 +100,8 @@ export function gif(draw) {
 }
 
 export function png(draw) {
-  const frame = draw(0),
+  // The gold bat is fully spread and all five signs are lit at this point.
+  const frame = draw(Math.round(12.28 * FPS)),
     out = new PNG({ width, height });
   for (let p = 0; p < frame.length; p++) {
     let k = (Math.floor(p / W) * width + (p % W)) * 8;

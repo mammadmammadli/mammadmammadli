@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import snapshot from './snapshot.json' with { type: 'json' };
+import { PNG } from 'pngjs';
+import { png } from './encode.mjs';
 import { signs } from './signs.mjs';
 import { FPS, FRAMES, W, makeScene } from './scene.mjs';
 
@@ -36,4 +38,15 @@ test('rooftops light up in career order, stay on together and fade before the lo
   assert.deepEqual(litSigns(draw(13 * FPS)), career);
   assert.deepEqual(litSigns(draw(FRAMES - 1)), []);
   assert.deepEqual(litSigns(draw(FRAMES)), []);
+});
+
+test('the reduced-motion poster shows all five signs even during a quiet month', () => {
+  const stats = { ...snapshot.stats, recent: Array(30).fill(0), monthly: 0 };
+  const poster = PNG.sync.read(png(makeScene({ ...snapshot, stats })));
+  const frame = new Uint32Array(W * (poster.height / 2));
+  for (let p = 0; p < frame.length; p++) {
+    const pixel = (Math.floor(p / W) * poster.width + (p % W)) * 8;
+    frame[p] = poster.data.readUInt32BE(pixel) >>> 8;
+  }
+  assert.deepEqual(litSigns(frame), career);
 });
