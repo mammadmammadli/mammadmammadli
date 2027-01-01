@@ -7,29 +7,8 @@ export const W = 580,
   H = 234,
   FRAMES = 375,
   FPS = 25;
-const TAU = Math.PI * 2;
+import { clamp, smooth, random, mix, ramp, TAU, noise, shore, moonX } from './pixels.mjs';
 const { sin, cos, sqrt, floor, abs, min, max, round, pow, PI } = Math;
-const clamp = (a, x = 0, y = 1) => min(y, max(x, a));
-const smooth = (q) => ((q = clamp(q)), q * q * (3 - 2 * q));
-function random(seed) {
-  let x = seed;
-  return (a = 0, b = 1) => {
-    x = (Math.imul(1664525, x) + 1013904223) >>> 0;
-    return a + (x / 4294967296) * (b - a);
-  };
-}
-const mix = (a, b, f) => {
-  const ch = (shift) => round(((a >> shift) & 255) * (1 - f) + ((b >> shift) & 255) * f);
-  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
-};
-function ramp(stops, t) {
-  for (let i = 1; i < stops.length; i++) {
-    const [x, col] = stops[i - 1],
-      [x2, col2] = stops[i];
-    if (t <= x2) return mix(col, col2, clamp((t - x) / (x2 - x)));
-  }
-  return stops.at(-1)[1];
-}
 let buf = new Uint32Array(W * H);
 function px(x, y, c) {
   x = round(x);
@@ -90,8 +69,6 @@ function star(x, y, r, c, d = c) {
 const ink = 0x050a11,
   gold = 0xffb74e,
   lemon = 0xffe2a1,
-  shore = 111,
-  moonX = 290,
   moonY = 50;
 // The chart and skyline run in the same direction, with today at the right.
 // A square-root scale keeps ordinary days visible next to the busiest one.
@@ -324,22 +301,6 @@ function tile(x, y, c, edge, shadow) {
 
 // Soft, layered storm clouds. The moon, fog and city are painted into
 // separate buffers so that the moving light stays behind the rooftops.
-function noiseSampler() {
-  const rand = random(2377);
-  const map = Array.from({ length: 256 * 256 }, () => rand());
-  const at = (x, y) => map[(x & 255) + ((y & 255) << 8)];
-  return function noise(x, y) {
-    const i = floor(x),
-      j = floor(y),
-      f = smooth(x - i),
-      g = smooth(y - j);
-    return (
-      (at(i, j) * (1 - f) + at(i + 1, j) * f) * (1 - g) +
-      (at(i, j + 1) * (1 - f) + at(i + 1, j + 1) * f) * g
-    );
-  };
-}
-const noise = noiseSampler();
 function clouds(x, y) {
   return (
     noise(x / 55, y / 16) * 0.47 +
