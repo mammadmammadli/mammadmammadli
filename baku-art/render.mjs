@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { summarize } from './activity.mjs';
 import { makeScene } from './scene.mjs';
-import { gif, png } from './encode.mjs';
+import { banner, gif, png } from './encode.mjs';
 import { validate, loadCalendar } from './calendar.mjs';
 
 const file = (path) => new URL(path, import.meta.url);
@@ -12,16 +12,13 @@ if (refresh && !data.total && snapshot.total > 0)
   throw new Error('The returned calendar is empty. Keeping the previous banner.');
 
 if (refresh) data.stats = summarize(data.days);
-const draw = makeScene(data);
-const animation = gif(draw),
-  poster = png(draw);
+
 mkdirSync(file('../assets/'), { recursive: true });
-writeFileSync(file('../assets/baku-noir.gif'), animation);
-writeFileSync(file('../assets/baku-noir.png'), poster);
-console.log(
-  'Rendered and verified ' +
-    data.total.toLocaleString('en-US') +
-    ' contributions for ' +
-    data.login +
-    '.',
-);
+for (const mode of ['weekday', 'weekend']) {
+  const scene = banner(data, mode, makeScene(data, mode));
+  const path = '../assets/baku-' + mode;
+  writeFileSync(file(path + '.png'), png(scene));
+  const animation = gif(scene);
+  writeFileSync(file(path + '.gif'), animation);
+  console.log('Verified', mode, animation.length, 'bytes for', data.total, 'contributions.');
+}
