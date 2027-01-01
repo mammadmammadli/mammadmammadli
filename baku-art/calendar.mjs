@@ -20,25 +20,42 @@ export function validate(data) {
   return data;
 }
 
+const ONE_DAY = 86400000;
+
+// The grid is week-major, while the public page lists all Sundays first.
+// Normalize both sources before calculating any rolling windows.
+function buildCalendar(login, total, days) {
+  if (days.length < 364 || days.length > 378) throw new Error('Missing calendar dates');
+  days.sort((a, b) => a.date.localeCompare(b.date));
+  const first = Date.parse(days[0].date + 'T00:00:00Z');
+  const offset = new Date(first).getUTCDay();
+  const weeks = Math.ceil((offset + days.length) / 7);
+  const rows = Array.from({ length: 7 }, () => Array(weeks).fill('.'));
+  let sum = 0;
+  days.forEach(({ date, level, count }, i) => {
+    const time = Date.parse(date + 'T00:00:00Z');
+    if (time !== first + i * ONE_DAY || new Date(time).toISOString().slice(0, 10) !== date)
+      throw new Error('Invalid date or gap in calendar');
+    if (!Number.isSafeInteger(count) || count < 0 || !levels[level] || (level === 0) !== (count === 0))
+      throw new Error('Invalid daily contribution count or level');
+    const cell = offset + i;
+    rows[cell % 7][Math.floor(cell / 7)] = String(level);
+    sum += count;
+  });
+  if (sum !== total) throw new Error('Contribution counts disagree with the calendar total');
+  return validate({ login, total, rows: rows.map((r) => r.join('')), days });
+}
+
 export function fromCalendar(login, calendar) {
   if (!Array.isArray(calendar?.weeks)) throw new Error('GitHub did not return any weeks');
-  const rows = Array.from({ length: 7 }, () => Array(calendar.weeks.length).fill('.'));
-  calendar.weeks.forEach(({ contributionDays }, i) => {
-    for (const { weekday, contributionLevel } of contributionDays) {
-      const level = levels.indexOf(contributionLevel);
-      if (
-        level < 0 ||
-        !Number.isInteger(weekday) ||
-        weekday < 0 ||
-        weekday > 6 ||
-        rows[weekday][i] !== '.'
-      ) {
-        throw new Error('Unrecognized or duplicate calendar day');
-      }
-      rows[weekday][i] = String(level);
-    }
-  });
-  return validate({ login, total: calendar.totalContributions, rows: rows.map((r) => r.join('')) });
+  const days = calendar.weeks.flatMap(({ contributionDays }) =>
+    contributionDays.map(({ date, contributionLevel, contributionCount }) => ({
+      date,
+      level: levels.indexOf(contributionLevel),
+      count: contributionCount,
+    })),
+  );
+  return buildCalendar(login, calendar.totalContributions, days);
 }
 
 async function loadGraphQL(login, token, request = fetch) {
@@ -48,7 +65,7 @@ async function loadGraphQL(login, token, request = fetch) {
       contributionsCollection {
         contributionCalendar {
           totalContributions
-          weeks { contributionDays { weekday contributionLevel } }
+          weeks { contributionDays { date contributionLevel contributionCount } }
         }
       }
     }
@@ -79,28 +96,22 @@ export function fromPublicCalendar(login, html) {
   )?.[1];
   const value = heading?.match(/([0-9,]+)\s+contributions?\b/i)?.[1];
   if (!value) throw new Error('Contribution heading unavailable');
+  const counts = new Map();
+  for (const [, id, text] of html.matchAll(
+    /<tool-tip\b[^>]*\sfor="([^"]+)"[^>]*>\s*(No|[0-9,]+)\s+contributions?\s+on\b/gi,
+  )) {
+    if (counts.has(id)) throw new Error('Duplicate tooltip');
+    counts.set(id, text.toLowerCase() === 'no' ? 0 : Number(text.replaceAll(',', '')));
+  }
   const days = [];
   for (const [td] of html.matchAll(/<td\b[^>]*>/gi)) {
     const date = td.match(/data-date="(\d{4}-\d{2}-\d{2})"/)?.[1];
     if (!date) continue;
-    const level = td.match(/data-level="([0-4])"/)?.[1];
-    if (level === undefined) throw new Error('Missing activity level');
-    days.push([Date.parse(date + 'T00:00:00Z'), level]);
+    const id = td.match(/\sid="([^"]+)"/)?.[1];
+    const level = Number(td.match(/data-level="([0-4])"/)?.[1]);
+    days.push({ date, level, count: counts.get(id) });
   }
-  days.sort((a, b) => a[0] - b[0]);
-  if (days.length < 364 || days.length > 378) throw new Error('Missing calendar dates');
-  const start = new Date(days[0][0]).getUTCDay();
-  const weeks = Math.ceil((start + days.length) / 7);
-  const rows = Array.from({ length: 7 }, () => Array(weeks).fill('.'));
-  days.forEach(([date, level], i) => {
-    if (date !== days[0][0] + 86400000 * i) throw new Error('Invalid date or gap in calendar');
-    rows[(start + i) % 7][Math.floor((start + i) / 7)] = level;
-  });
-  return validate({
-    login,
-    total: Number(value.replaceAll(',', '')),
-    rows: rows.map((r) => r.join('')),
-  });
+  return buildCalendar(login, Number(value.replaceAll(',', '')), days);
 }
 
 export async function loadCalendar(login, token, request = fetch) {
@@ -110,7 +121,7 @@ export async function loadCalendar(login, token, request = fetch) {
       {
         signal: AbortSignal.timeout(30000),
         redirect: 'error',
-        headers: { Accept: 'text/html', 'User-Agent': 'baku-noir' },
+        headers: { Accept: 'text/html', 'Accept-Language': 'en-US', 'User-Agent': 'baku-noir' },
       },
     );
     if (!response.ok) throw new Error('Calendar returned HTTP ' + response.status);

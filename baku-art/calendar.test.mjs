@@ -1,69 +1,104 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { validate, fromCalendar, loadCalendar } from './calendar.mjs';
+import { fromPublicCalendar, fromCalendar, loadCalendar } from './calendar.mjs';
 import { makeScene, W, FRAMES } from './scene.mjs';
 
 const snapshot = JSON.parse(readFileSync(new URL('snapshot.json', import.meta.url)));
 const levels = ['NONE', 'FIRST_QUARTILE', 'SECOND_QUARTILE', 'THIRD_QUARTILE', 'FOURTH_QUARTILE'];
 function fixture() {
-  return {
-    totalContributions: snapshot.total,
-    weeks: Array.from({ length: snapshot.rows[0].length }, (_, i) => ({
-      contributionDays: snapshot.rows.flatMap((row, weekday) =>
-        row[i] === '.' ? [] : [{ weekday, contributionLevel: levels[row[i]] }],
-      ),
-    })),
-  };
-}
-test('Sunday first, partial last week, all five contribution levels', () => {
-  assert.deepEqual(fromCalendar(snapshot.login, fixture()), validate(snapshot));
-  assert.equal(snapshot.rows[6].at(-1), '.');
-  assert.equal(snapshot.rows[5].at(-1), '0');
-});
-test('The public profile is fetched without sending a token and is ordered by date', async () => {
+  const calendar = { totalContributions: 0, weeks: [] };
+  const cells = [],
+    tips = [];
   const days = [];
-  snapshot.rows.forEach((row, j) =>
-    [...row].forEach((v, i) => {
-      if (v === '.') return;
-      const date = new Date(Date.UTC(2025, 11, 28 + 7 * i + j)).toISOString().slice(0, 10);
-      days.push('<td data-level="' + v + '" data-date="' + date + '"></td>');
-    }),
-  );
-  const page =
+  for (let i = 0; i < 370; i++) {
+    const date = new Date(Date.UTC(2025, 11, 28 + i)).toISOString().slice(0, 10);
+    const count = [0, 1, 4, 12, 1234][i % 5],
+      level = i % 5;
+    const week = Math.floor(i / 7);
+    calendar.weeks[week] ??= { contributionDays: [] };
+    calendar.weeks[week].contributionDays.push({
+      date,
+      contributionCount: count,
+      contributionLevel: levels[level],
+    });
+    calendar.totalContributions += count;
+    const text = count === 0 ? 'No' : count.toLocaleString('en-US');
+    cells.push('<td data-level="' + level + '" id="d' + i + '" data-date="' + date + '"></td>');
+    tips.push(
+      '<tool-tip for="d' +
+        i +
+        '">' +
+        text +
+        ' contribution' +
+        (count === 1 ? '' : 's') +
+        ' on ' +
+        date +
+        '.</tool-tip>',
+    );
+    days.push({ date, count, level });
+  }
+  const title =
     '<h2 id="js-contribution-activity-description">' +
-    snapshot.total.toLocaleString('en-US') +
+    calendar.totalContributions.toLocaleString('en-US') +
     ' contributions</h2>';
+  return { calendar, days, page: () => title + cells.join('') + tips.join(''), cells, tips };
+}
+test('The public calendar and GraphQL agree on daily counts, positions and partial weeks', async () => {
+  const { calendar, days, page, cells } = fixture();
+  cells.reverse();
   const mock = async (url, options) => {
     assert.equal(url, 'https://github.com/users/' + snapshot.login + '/contributions');
     assert.equal(options.headers.Authorization, undefined);
-    return new Response(page + days.join(''));
+    return new Response(page());
   };
-  assert.deepEqual(await loadCalendar(snapshot.login, null, mock), snapshot);
-  days.splice(3, 1);
-  await assert.rejects(() => loadCalendar(snapshot.login, null, mock));
+  const result = await loadCalendar(snapshot.login, null, mock);
+  assert.deepEqual(result, fromCalendar(snapshot.login, calendar));
+  assert.deepEqual(result.days, days);
+  assert.equal(result.rows[6].at(-1), '.');
+  assert.equal(result.rows[5].at(-1), '4');
 });
-test('GraphQL response is mapped without reading any project details', async () => {
+test('An unreadable public calendar falls back to dated GraphQL counts', async () => {
+  const { calendar, tips, page } = fixture();
+  tips.pop();
   const mock = async (url, options) => {
-    if (url.startsWith('https://github.com/users/')) return new Response(null, { status: 503 });
+    if (url.startsWith('https://github.com/users/')) return new Response(page());
+    const { variables, query } = JSON.parse(options.body);
     assert.equal(url, 'https://api.github.com/graphql');
-    assert.equal(JSON.parse(options.body).variables.login, snapshot.login);
+    assert.equal(variables.login, snapshot.login);
+    assert.match(query, /\bdate\b/);
+    assert.match(query, /\bcontributionCount\b/);
     return Response.json({
-      data: { user: { contributionsCollection: { contributionCalendar: fixture() } } },
+      data: { user: { contributionsCollection: { contributionCalendar: calendar } } },
     });
   };
-  assert.deepEqual(await loadCalendar(snapshot.login, 'example', mock), snapshot);
+  assert.deepEqual(
+    await loadCalendar(snapshot.login, 'example', mock),
+    fromCalendar(snapshot.login, calendar),
+  );
 });
-test('Failed queries and incomplete calendars stop a refresh', async () => {
+test('Missing, duplicate or inconsistent daily data stops a refresh', async () => {
   await assert.rejects(() =>
     loadCalendar(snapshot.login, 'example', async () => Response.json({ errors: [{}] })),
   );
-  const cal = fixture();
-  cal.weeks[17].contributionDays.pop();
-  assert.throws(() => fromCalendar(snapshot.login, cal));
-  const other = fixture();
-  other.weeks[7].contributionDays[1].contributionLevel = 'UNKNOWN';
-  assert.throws(() => fromCalendar(snapshot.login, other));
+  const { calendar, cells, tips, page } = fixture();
+  const days = calendar.weeks[1].contributionDays;
+  for (const change of [
+    { date: days[1].date },
+    { contributionCount: -1 },
+    { contributionCount: undefined },
+    { contributionCount: 22 },
+    { contributionLevel: 'UNKNOWN' },
+  ]) {
+    const original = days[0];
+    days[0] = { ...original, ...change };
+    assert.throws(() => fromCalendar(snapshot.login, calendar));
+    days[0] = original;
+  }
+  tips.pop();
+  await assert.rejects(() => loadCalendar(snapshot.login, null, async () => new Response(page())));
+  cells.splice(31, 1);
+  assert.throws(() => fromPublicCalendar(snapshot.login, page()));
 });
 test('All screenshot tiles are intact between passes, and frame 250 loops exactly', () => {
   const frame = makeScene(snapshot);
