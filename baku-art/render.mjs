@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { summarize } from './activity.mjs';
 import { makeScene } from './scene.mjs';
 import { gif, png } from './encode.mjs';
 import { validate, loadCalendar } from './calendar.mjs';
@@ -10,6 +11,7 @@ const data = refresh ? await loadCalendar(snapshot.login, process.env.GITHUB_TOK
 if (refresh && !data.total && snapshot.total > 0)
   throw new Error('The returned calendar is empty. Keeping the previous banner.');
 
+if (refresh) data.stats = summarize(data.days);
 const draw = makeScene(data);
 const animation = gif(draw),
   poster = png(draw);
