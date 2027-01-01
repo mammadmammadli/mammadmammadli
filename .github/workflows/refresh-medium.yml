@@ -9,7 +9,6 @@ on:
     paths:
       - '.github/workflows/refresh-medium.yml'
       - 'medium/**'
-      - 'baku-art/font.mjs'
 
 permissions:
   contents: write

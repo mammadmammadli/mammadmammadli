@@ -39,6 +39,17 @@ test('cards stay aligned with long titles, keep the full accessible label and es
     assert.match(right, /…<\/text>/);
     assert.doesNotMatch(right, /min read/);
     for (const [, length] of right.matchAll(/textLength="(\d+)"/g))
-      assert.ok(Number(length) <= (small ? 510 : 469));
+      assert.ok(Number(length) <= 510);
   }
+});
+
+test('the header and balanced story titles match the wider illustrations', () => {
+  const [first] = cards([
+    { ...post, title: 'From Ant Design to shadcn, One Route at a Time' },
+    next,
+  ]);
+  assert.match(header(), />Latest writing<\/text>/);
+  assert.match(first, />From Ant Design to shadcn,<\/text>/);
+  assert.match(first, />One Route at a Time<\/text>/);
+  assert.match(first, /rx="13"/);
 });
