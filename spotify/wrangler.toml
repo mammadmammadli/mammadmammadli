@@ -1,6 +1,6 @@
 name = "baku-noir-spotify"
 main = "worker.mjs"
-compatibility_date = "2026-06-01"
+compatibility_date = "2026-12-22"
 workers_dev = true
 preview_urls = false
 
