@@ -1,4 +1,5 @@
 import { mono } from './font.mjs';
+import { placeRoofs } from './rooftops.mjs';
 
 // Baku Noir • Original pixel art of the Caspian waterfront.
 // Each point in this coordinate system is a 2 × 2 block in the final file.
@@ -413,7 +414,7 @@ function hillside() {
   }
 }
 // Narrow stepped crowns, roof masts and recessed windows.
-function pinnacle(light, x, y, w, b, lit, shadow, side) {
+function steppedTower(x, y, w, b, lit, shadow, side) {
   const rand = random(101 + x);
   const face = side === 1 ? x - w : x + 1;
   rect(x - w, y, 2 * w + 1, b - y, shadow);
@@ -426,6 +427,10 @@ function pinnacle(light, x, y, w, b, lit, shadow, side) {
     rect(x - z, k - 2, 2 * z + 1, 1, 0x557183);
     for (let a = -z + 1; a < z; a += 3) px(x + a, k, rand() > 0.37 ? 0xe4b265 : 0x688698);
   }
+  return rand;
+}
+function pinnacle(light, x, y, w, b, lit, shadow, side) {
+  const rand = steppedTower(x, y, w, b, lit, shadow, side);
   poly(
     [
       [x - 3, y - 11],
@@ -476,9 +481,8 @@ function coast(light) {
   );
   buildings(light, 82, 2, 191, 102, 14, 33, 7, 13, [0x14283b, 0x1c2d40], [0x678294, 0xd4a25f], 0.41);
   buildings(light, 24, 450, W, 105, 20, 40, 6, 13, [0x1d3549, 0x1b2b3e], [0x8c7659, 0x6286a4], 0.3);
-  pinnacle(light, 367, 54, 9, 97, 0x233c52, 0x132338, 1);
-  pinnacle(light, 224, 70, 6, 99, 0x243b52, 0x182a3a, -1);
-  pinnacle(light, 535, 43, 9, 94, 0x274056, 0x101e2d, 1);
+  steppedTower(367, 54, 9, 97, 0x233c52, 0x132338, 1);
+  steppedTower(535, 43, 9, 94, 0x274056, 0x101e2d, 1);
   buildings(
     light,
     129,
@@ -493,6 +497,7 @@ function coast(light) {
     [0xb18650, 0xf7c36e, 0x56809a, 0x7e7c71],
     0.37,
   );
+  const lightRoofs = placeRoofs({ W, shore, random, mix, smooth, line, rect, px });
   tvTower(45, 84);
   flame(light, 161, 38, 61, 36, -1, [0x3d617c, 0x9cbcc5, 0x21425e, 0x071729, 0x061221]);
   flame(light, 100, 14, 84, 41, 1, [0xbdd7dd, 0x658aaa, 0x264961, 0x0a1b2d, 0x05101b]);
@@ -568,6 +573,7 @@ function coast(light) {
     px(x - 1, y, 0xb6712b);
     if (rand() < 0.7) px(x, 109, 0x523620);
   }
+  return lightRoofs;
 }
 function water(light) {
   const rand = random(557);
@@ -1118,7 +1124,7 @@ function watcher(t) {
   line(161, 33, 161, 36, 0x456279);
 }
 
-function motion(t, sky) {
+function motion(t, sky, lightRoofs) {
   const rand = random(2052);
   signal(t, sky);
   searchlight(423, 78, -0.43 - 0.49 * sin(TAU * t + 1.35), 17, 0.42, sky);
@@ -1128,8 +1134,6 @@ function motion(t, sky) {
     [45, 16, 0],
     [111, 14, 0.11],
     [141, 28, 0.19],
-    [367, 24, 0.52],
-    [535, 13, 0.23],
   ]) {
     const f = pow((cos(TAU * (t * 5 + offset)) + 1) / 2, 5);
     px(x, y, mix(0x702e25, 0xff8366, f));
@@ -1177,6 +1181,7 @@ function motion(t, sky) {
               : 0x47657d,
       );
   }
+  lightRoofs(buf, (t * FRAMES) / FPS, t);
   // Three planes of soft rain. Every drop wraps after a whole number of trips.
   for (let i = 0; i < 198; i++) {
     const layer = i % 3;
@@ -1201,7 +1206,7 @@ export function makeScene(data) {
   sky();
   const skyBuffer = buf.slice();
   const { light, illuminate } = cityLights(data.stats.recent);
-  coast(light);
+  const lightRoofs = coast(light);
   water(light);
   for (let y = 122; y < 144; y++) {
     for (let x = 0; x < W; x++) {
@@ -1216,7 +1221,7 @@ export function makeScene(data) {
     const sec = (t * FRAMES) / FPS;
     buf.set(base);
     illuminate(sec);
-    motion(t, skyBuffer);
+    motion(t, skyBuffer, lightRoofs);
     // Hold the grid clear for the two record highlights, preserving the speed of both strokes.
     const gridTime = sec < 3.26 ? sec : sec < 9.53 ? 3.26 + ((sec - 3.26) * 1.27) / 6.27 : sec - 5;
     grid(gridTime / 10, data.rows);
