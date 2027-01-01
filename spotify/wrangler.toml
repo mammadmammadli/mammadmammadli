@@ -1,0 +1,14 @@
+name = "baku-noir-spotify"
+main = "worker.mjs"
+compatibility_date = "2026-06-01"
+workers_dev = true
+preview_urls = false
+
+# One owner, one refresh request at a time across all profile viewers.
+[[durable_objects.bindings]]
+name = "RADIO"
+class_name = "Radio"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Radio"]
