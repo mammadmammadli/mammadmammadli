@@ -90,7 +90,41 @@ const ink = 0x050a11,
   shore = 111,
   moonX = 290,
   moonY = 50;
-function buildings(seed, x0, x1, base, hmin, hmax, wmin, wmax, cols, windowColors, p) {
+// The chart and skyline run in the same direction, with today at the right.
+// A square-root scale keeps ordinary days visible next to the busiest one.
+function cityLights(recent) {
+  const top = max(1, ...recent);
+  const districts = recent.map((count) => ({ energy: sqrt(count / top), pixels: [] }));
+  const rand = random(430);
+  function light(x, y, w, h, color, glass = false) {
+    rect(x, y, w, h, color);
+    const water = y > shore;
+    const threshold = glass ? rand(0.39, 1.6) : rand(-0.35, 0.9);
+    const warm = rand(0.1, 0.47);
+    for (let i = max(0, x); i < min(W, x + w); i++) {
+      const { energy, pixels } = districts[floor((i * districts.length) / W)];
+      const active = smooth((energy - threshold) / 0.22);
+      const unlit = glass ? color : mix(0x0e1e2e, color, water ? 0.3 : 0.14);
+      const lit = mix(color, 0xffca71, glass ? warm + 0.3 : energy * warm * (water ? 0.48 : 1));
+      const ambient = mix(unlit, lit, active * (0.68 + 0.32 * energy));
+      const peak = mix(ambient, 0xffefb6, (water ? 0.52 : 0.92) * (0.4 + 0.6 * active));
+      for (let j = y; j < y + h; j++) pixels.push({ index: j * W + i, color, ambient, peak });
+    }
+  }
+  function illuminate(sec) {
+    const scan = cursor(sec);
+    districts.forEach(({ energy, pixels }, i) => {
+      const power = energy * (1 - smooth(abs(scan - i) / 2.1));
+      for (const { index, color, ambient, peak } of pixels) {
+        // Foreground buildings, landmarks and moonlit ripples can cover a light.
+        if (buf[index] === color) buf[index] = power ? mix(ambient, peak, power) : ambient;
+      }
+    });
+  }
+  return { light, illuminate };
+}
+
+function buildings(light, seed, x0, x1, base, hmin, hmax, wmin, wmax, cols, windowColors, p) {
   const rand = random(seed);
   for (let x = x0; x < x1;) {
     const w = floor(rand(wmin, wmax)),
@@ -103,7 +137,8 @@ function buildings(seed, x0, x1, base, hmin, hmax, wmin, wmax, cols, windowColor
     for (let j = y + 2; j < base - 1; j += 3) {
       for (let k = x + 1; k < x + w - 1; k += 3) {
         if (rand() < p)
-          rect(k, j, rand() < 0.65 ? 1 : 2, 1, windowColors[floor(rand(0, windowColors.length))]);
+          light(k, j, rand() < 0.65 ? 1 : 2, 1, windowColors[floor(rand(0, windowColors.length))]);
+        else if ((j + k) % 2 === 0) light(k, j, 1, 1, c, true);
       }
     }
     x += w + floor(rand(0, 3));
@@ -133,7 +168,7 @@ function tvTower(x, bottom) {
   for (let d of [-1, 1]) line(x + 3 * d, bottom - 34, x + 4 * d, bottom - 17, c);
 }
 // Three curving glass facades. The edges follow separate Bezier profiles.
-function flame(x, y, h, w, flip, theme) {
+function flame(light, x, y, h, w, flip, theme) {
   const [rim, bright, lit, glass, shade] = theme;
   const rand = random(x);
   const bez = (a, b, c, d, t) =>
@@ -157,7 +192,10 @@ function flame(x, y, h, w, flip, theme) {
       if (k === 1) c = bright;
       if (k > 2 && k < len - 2 && j % 3 === 2 && rand() < 0.12) c = rand() < 0.2 ? 0xffda96 : 0xb27d48;
       if (k === len - 1) c = rim;
-      px(l + flip * k, y + j, c);
+      if (c === 0xf5c26d || c === 0xffda96 || c === 0xb27d48 || c === 0x5685a4)
+        light(l + flip * k, y + j, 1, 1, c);
+      else if (c === lit && k % 3 === 1) light(l + flip * k, y + j, 1, 1, c, true);
+      else px(l + flip * k, y + j, c);
     }
   }
 }
@@ -415,7 +453,7 @@ function hillside() {
   }
 }
 // Narrow stepped crowns, roof masts and recessed windows.
-function pinnacle(x, y, w, b, lit, shadow, side) {
+function pinnacle(light, x, y, w, b, lit, shadow, side) {
   const rand = random(101 + x);
   const face = side === 1 ? x - w : x + 1;
   rect(x - w, y, 2 * w + 1, b - y, shadow);
@@ -441,13 +479,14 @@ function pinnacle(x, y, w, b, lit, shadow, side) {
   for (let i = -w + 2; i < w; i += 3) {
     rect(x + i, y + 5, 1, b - y - 5, 0x233349);
     for (let j = y + 6; j < b - 1; j += 5)
-      if (rand() < 0.46) rect(x + i, j, 1, rand() > 0.8 ? 3 : 1, rand() > 0.25 ? 0xc58945 : 0x7296b0);
+      if (rand() < 0.46) light(x + i, j, 1, rand() > 0.8 ? 3 : 1, rand() > 0.25 ? 0xc58945 : 0x7296b0);
   }
 }
-function coast() {
+function coast(light) {
   const rand = random(812);
   hillside();
   buildings(
+    light,
     31,
     0,
     580,
@@ -460,8 +499,9 @@ function coast() {
     [0x7c887e, 0x8e785f, 0x698397],
     0.16,
   );
-  buildings(92, 197, 245, 98, 22, 43, 5, 10, [0x233d52, 0x2c4456], [0xce9a52, 0x6f92a2], 0.32);
+  buildings(light, 92, 197, 245, 98, 22, 43, 5, 10, [0x233d52, 0x2c4456], [0xce9a52, 0x6f92a2], 0.32);
   buildings(
+    light,
     11,
     325,
     433,
@@ -474,12 +514,13 @@ function coast() {
     [0xaf8651, 0x738d9d, 0x8495a0],
     0.38,
   );
-  buildings(82, 2, 191, 102, 14, 33, 7, 13, [0x14283b, 0x1c2d40], [0x678294, 0xd4a25f], 0.41);
-  buildings(24, 450, W, 105, 20, 40, 6, 13, [0x1d3549, 0x1b2b3e], [0x8c7659, 0x6286a4], 0.3);
-  pinnacle(367, 54, 9, 97, 0x233c52, 0x132338, 1);
-  pinnacle(224, 70, 6, 99, 0x243b52, 0x182a3a, -1);
-  pinnacle(535, 43, 9, 94, 0x274056, 0x101e2d, 1);
+  buildings(light, 82, 2, 191, 102, 14, 33, 7, 13, [0x14283b, 0x1c2d40], [0x678294, 0xd4a25f], 0.41);
+  buildings(light, 24, 450, W, 105, 20, 40, 6, 13, [0x1d3549, 0x1b2b3e], [0x8c7659, 0x6286a4], 0.3);
+  pinnacle(light, 367, 54, 9, 97, 0x233c52, 0x132338, 1);
+  pinnacle(light, 224, 70, 6, 99, 0x243b52, 0x182a3a, -1);
+  pinnacle(light, 535, 43, 9, 94, 0x274056, 0x101e2d, 1);
   buildings(
+    light,
     129,
     0,
     W,
@@ -493,11 +534,12 @@ function coast() {
     0.37,
   );
   tvTower(45, 84);
-  flame(161, 38, 61, 36, -1, [0x3d617c, 0x9cbcc5, 0x21425e, 0x071729, 0x061221]);
-  flame(100, 14, 84, 41, 1, [0xbdd7dd, 0x658aaa, 0x264961, 0x0a1b2d, 0x05101b]);
-  flame(132, 28, 70, 35, 1, [0xb4cdd7, 0x5a859d, 0x253e57, 0x0b1928, 0x04101f]);
+  flame(light, 161, 38, 61, 36, -1, [0x3d617c, 0x9cbcc5, 0x21425e, 0x071729, 0x061221]);
+  flame(light, 100, 14, 84, 41, 1, [0xbdd7dd, 0x658aaa, 0x264961, 0x0a1b2d, 0x05101b]);
+  flame(light, 132, 28, 70, 35, 1, [0xb4cdd7, 0x5a859d, 0x253e57, 0x0b1928, 0x04101f]);
   wheelBase();
   buildings(
+    light,
     23,
     6,
     191,
@@ -511,6 +553,7 @@ function coast() {
     0.43,
   );
   buildings(
+    light,
     599,
     363,
     499,
@@ -524,10 +567,10 @@ function coast() {
     0.42,
   );
   // Two towers at the edges form a dark foreground.
-  pinnacle(3, 47, 14, 108, 0x081728, 0x040912, -1);
-  pinnacle(575, 37, 14, 108, 0x0a1624, 0x040a13, 1);
-  buildings(39, -4, 35, 106, 10, 31, 5, 10, [0x050910, 0x030a13], [0x8e642d, 0xeaa352], 0.32);
-  buildings(41, 543, 580, 109, 8, 31, 5, 13, [0x060f1a, 0x010713], [0xce8949, 0x875326], 0.3);
+  pinnacle(light, 3, 47, 14, 108, 0x081728, 0x040912, -1);
+  pinnacle(light, 575, 37, 14, 108, 0x0a1624, 0x040a13, 1);
+  buildings(light, 39, -4, 35, 106, 10, 31, 5, 10, [0x050910, 0x030a13], [0x8e642d, 0xeaa352], 0.32);
+  buildings(light, 41, 543, 580, 109, 8, 31, 5, 13, [0x060f1a, 0x010713], [0xce8949, 0x875326], 0.3);
   minaret(197, 106, 29, ink);
   oval(213, 97, 10, 10, ink);
   rect(202, 97, 23, 10, ink);
@@ -537,6 +580,7 @@ function coast() {
   maiden(450, 108);
   // A stepped slice of distant city behind the central waterfront.
   buildings(
+    light,
     111,
     230,
     351,
@@ -565,7 +609,7 @@ function coast() {
     if (rand() < 0.7) px(x, 109, 0x523620);
   }
 }
-function water() {
+function water(light) {
   const rand = random(557);
   const stops = [
     [112, 0x0f2233],
@@ -584,7 +628,7 @@ function water() {
     const x = round(rand(0, W - 1)),
       v = pow(rand(), 2),
       y = 112 + floor(v * 18);
-    rect(x, y, rand(1, 5), 1, mix(0xd59342, buf[y * W + x], 0.35 + 0.65 * v));
+    light(x, y, round(rand(1, 5)), 1, mix(0xd59342, buf[y * W + x], 0.35 + 0.65 * v));
   }
   for (const [x, col, width, count] of [
     [99, 0x97b6c0, 16, 52],
@@ -1196,8 +1240,9 @@ export function makeScene(data) {
   buf = new Uint32Array(W * H);
   sky();
   const skyBuffer = buf.slice();
-  coast();
-  water();
+  const { light, illuminate } = cityLights(data.stats.recent);
+  coast(light);
+  water(light);
   for (let y = 122; y < 144; y++) {
     for (let x = 0; x < W; x++) {
       const k = y * W + x;
@@ -1208,10 +1253,11 @@ export function makeScene(data) {
   const base = buf.slice();
   return function frame(i) {
     const t = ((i + FRAMES) % FRAMES) / FRAMES;
+    const sec = (t * FRAMES) / FPS;
     buf.set(base);
+    illuminate(sec);
     motion(t, skyBuffer);
     // Hold the grid clear for the two record highlights, preserving the speed of both strokes.
-    const sec = (t * FRAMES) / FPS;
     const gridTime = sec < 3.26 ? sec : sec < 9.53 ? 3.26 + ((sec - 3.26) * 1.27) / 6.27 : sec - 5;
     grid(gridTime / 10, data.rows);
     paintStats(sec, data);

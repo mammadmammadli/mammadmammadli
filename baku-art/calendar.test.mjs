@@ -148,3 +148,26 @@ test('Gold highlights follow the streak and peak cell positions', () => {
   assert.deepEqual(highlights(150), cells);
   assert.deepEqual(highlights(204), [peak.cell]);
 });
+
+test('Daily activity brightens the matching windows and water from left to right', () => {
+  function render(recent) {
+    return makeScene({ ...snapshot, stats: { ...snapshot.stats, recent } })(150).slice();
+  }
+  const quiet = render(Array(30).fill(0));
+  for (const day of [0, 5, 17, 29]) {
+    const counts = Array(30).fill(0);
+    counts[day] = 100;
+    const busy = render(counts);
+    let windows = 0;
+    let reflections = 0;
+    for (let i = 0; i < 208 * W; i++) {
+      if (busy[i] === quiet[i]) continue;
+      assert.equal(Math.floor(((i % W) * 30) / W), day);
+      const gain = (busy[i] >> 16) - (quiet[i] >> 16);
+      if (i < 112 * W) windows += gain;
+      else if (i < 132 * W) reflections += gain;
+      else assert.fail('Lighting changed the calendar');
+    }
+    assert.ok(windows > 0 && reflections > 0, 'Missing lights for day ' + day);
+  }
+});
