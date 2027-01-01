@@ -21,7 +21,6 @@ function lettering(value, x, y, size, color, width) {
     .toUpperCase()
     .replace(/[\u0000-\u001f\u007f]/g, ' ')
     .trim();
-  const step = 5 * size + 4;
   const letters = Array.from(text);
   // Keep accents, non-Latin scripts and symbols intact using the viewer's system fonts.
   if (letters.some((ch) => !glyphs[ch])) {
@@ -29,14 +28,19 @@ function lettering(value, x, y, size, color, width) {
     return `<clipPath id="${id}"><rect x="${x}" y="${y - 6}" width="${width}" height="${size * 7 + 14}"/></clipPath>
     <text x="${x}" y="${y + 7 * size}" fill="${color}" font-family="monospace" font-size="${size * 9}" font-weight="bold" clip-path="url(#${id})">${escape(text)}</text>`;
   }
-  const max = Math.floor((width + 4) / step);
+  // Narrow long names before truncating, while retaining the title's full height.
+  const fit = Math.floor((width + 2) / Math.max(letters.length, 1));
+  const column = fit < size * 5 + 2 ? 2 : size;
+  const gap = Math.max(2, Math.min(4, fit - column * 5));
+  const step = column * 5 + gap;
+  const max = Math.floor((width + gap) / step);
   if (letters.length > max) letters.splice(max - 3, letters.length, '.', '.', '.');
   let d = '';
   for (const ch of letters) {
     for (let j = 0; j < 7; j++) {
       const row = parseInt(glyphs[ch].slice(2 * j, 2 * j + 2), 16);
       for (let i = 0; i < 5; i++) {
-        if (row & (16 >> i)) d += `M${x + size * i} ${y + size * j}h${size}v${size}h-${size}Z`;
+        if (row & (16 >> i)) d += `M${x + column * i} ${y + size * j}h${column}v${size}h-${column}Z`;
       }
     }
     x += step;

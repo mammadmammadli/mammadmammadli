@@ -27,3 +27,11 @@ test('Unicode metadata survives and untrusted strings cannot create SVG elements
   assert.doesNotMatch(svg, /<script|<SCRIPT/);
   assert.doesNotMatch(renderBar(null), /PLAYING|PLAYED/);
 });
+
+test('A long mix name still fits before truncation', () => {
+  const svg = renderBar({ ...sample, title: 'A'.repeat(35) });
+  // The final glyph should be a full A, not an ellipsis.
+  const path = svg.match(/<path fill="#fff5dc" d="([^"]+)"/)[1];
+  const pixelsInA = 18;
+  assert.equal(path.split('M').length - 1, 35 * pixelsInA);
+});
