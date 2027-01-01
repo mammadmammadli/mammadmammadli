@@ -13,7 +13,7 @@ import {
   ramp,
   noise,
 } from './pixels.mjs';
-const { sin, cos, floor, abs, min, max, round, pow, PI } = Math;
+const { sin, cos, floor, abs, max, round, pow, PI } = Math;
 const sun = { x: 293, y: 59, r: 29 };
 export function firstLight(buf, upper) {
   const rand = random(853);

@@ -83,17 +83,15 @@ function signPixels(sign, { W, mix }) {
         y = top + v - pad;
       const halo = first(j),
         halo2 = second(j);
-      if (y < 0 || y > sign.y + 4 || x < 0 || x >= W || (!coverage && halo + halo2 < 0.011)) continue;
+      if (y < 0 || y > sign.y + 4 || x < 0 || x >= W || (!coverage && halo + halo2 < 0.011))
+        continue;
       const tube = secondary[j] > 0 ? sign.tube2 : sign.tube;
-      // The light rises from the rail, leading slightly on the left.
-      const offset = 0.38 * (1 - (v - pad) / h) + (0.095 * (u - pad)) / w;
       points.push({
         idx: x + y * W,
         coverage,
         edge: edge[j],
         halo,
         halo2,
-        offset,
         tube,
         bright: mix(tube, 0xf9feff, 0.45),
         shade: mix(0x10202f, tube, 0.085),
@@ -126,13 +124,15 @@ function reflections(sign, { random, mix, shore }) {
 export function signLighting(sign, drawing) {
   const points = signPixels(sign, drawing);
   const waves = reflections(sign, drawing);
-  const { W, mix, smooth, rect } = drawing;
+  const { W, mix, smooth, rect, weekend } = drawing;
   const { x, y, half, ledge, glass, hue, hue2 } = sign;
   return function illuminate(buf, sec, t) {
-    const age = sec - sign.on;
-    const fade = 1 - smooth((sec - 13.77 - 0.04 * sign.on) / 0.87);
-    const pulse = Math.exp(-(((age - 0.56) / 0.24) ** 2));
-    const light = smooth(age / 0.47) * fade;
+    // Leave every sign legible. One gentle highlight follows the career timeline.
+    const age = (sec - sign.on + 15) % 15;
+    const hold = smooth(age / 0.56) * (1 - smooth((age - 1.28) / 1.15));
+    const pulse = weekend ? 0.2 : hold * 0.28;
+    const power = weekend ? 0.54 + 0.18 * hold : 0.52 + 0.43 * hold;
+    const light = sign.current ? max(power, weekend ? 0.74 : 0.8) : power;
     const breath = sign.current ? 0.955 + 0.045 * cos(TAU * 5 * t) : 1;
     const strength = light * (1 + 0.32 * pulse) * breath;
     for (const p of points) {
@@ -146,18 +146,15 @@ export function signLighting(sign, drawing) {
         if (hue2 && !coverage && edge > 0.48) c = mix(c, 0x081721, light * 0.33);
       }
       if (coverage) {
-        const lit = smooth((age - p.offset + 0.06) / 0.21) * fade;
         if (hue2) c = mix(c, 0x071529, 0.17 * light);
         const tube = mix(p.tube, p.bright, pulse * 0.96);
-        c = mix(c, mix(p.shade, tube, lit * breath), coverage);
+        c = mix(c, mix(p.shade, tube, light * breath), coverage);
       }
       buf[idx] = c;
     }
-    const dip = age + 0.13;
-    if (dip <= 0 || !fade) return;
     for (let u = -half; u <= half; u++) {
       const c = u > 0 && hue2 ? hue2 : hue;
-      const amount = smooth((dip - abs(u) * 0.015) / 0.15) * fade;
+      const amount = light;
       let p = x + u + W * (ledge - 1);
       if (u % 6 !== 0) buf[p] = neon(buf[p], c, amount * (0.66 + 0.3 * pulse));
       if (abs(u) < half - 1) {
@@ -168,22 +165,22 @@ export function signLighting(sign, drawing) {
     for (const pane of glass) {
       // Do not paint through landmarks in front of the tower.
       if (buf[pane.y * W + pane.x] !== pane.col) continue;
-      const u = age - (pane.y - ledge) * 0.019;
-      const gain =
-        pane.amt * fade * (0.78 * smooth(u / 0.43) + 0.64 * Math.exp(-(((u - 0.48) / 0.28) ** 2)));
-      if (gain > 0) rect(pane.x, pane.y, pane.width, 1, neon(pane.col, pane.cool ? hue2 : hue, gain));
+      const gain = pane.amt * light * 0.78;
+      if (gain > 0)
+        rect(pane.x, pane.y, pane.width, 1, neon(pane.col, pane.cool ? hue2 : hue, gain));
     }
     // Broken reflections move an integer number of cycles per loop.
     if (strength > 0)
       for (const f of waves) {
         const q = f.phase + TAU * f.cycles * t;
         const sparkle = (1 + cos(q)) * 0.5;
-        const gain = f.light * strength * (0.45 + 0.75 * sparkle) * (1 - f.depth ** 1.3);
+        const gain =
+          f.light * light * (0.21 + 0.72 * sparkle) * (1 - f.depth ** 1.3) * (weekend ? 0.53 : 1);
         const x0 = round(f.x + sin(q) * 1.7 - f.len * 0.45),
           n = round(f.len * (0.46 + 0.66 * sparkle));
         for (let j = 0; j < n; j++) {
           const idx = x0 + j + f.y * W;
-          buf[idx] = neon(buf[idx], f.tint, gain);
+          buf[idx] = mix(buf[idx], f.tint, gain);
         }
       }
   };

@@ -1,3 +1,4 @@
+import { extra, gridTop, waterEnd } from './pixels.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -107,7 +108,7 @@ test('All tiles are intact between highlights and the animation loops exactly', 
   const days = new Map();
   snapshot.rows.forEach((row, j) =>
     [...row].forEach((v, i) => {
-      const color = middle[(135 + j * 10 + 4) * W + 26 + 10 * i + 4];
+      const color = middle[(extra + gridTop + j * 10 + 4) * W + 26 + 10 * i + 4];
       if (days.has(v)) assert.equal(color, days.get(v));
       days.set(v, color);
     }),
@@ -120,7 +121,7 @@ test('The tower signal lights up before the calendar wings spread again', () => 
   // Compare a lit part of the projection with the unlit center of its stencil.
   function contrast(frame) {
     const pixels = draw(frame);
-    const blue = (x, y) => pixels[y * W + x] & 255;
+    const blue = (x, y) => pixels[(extra + y) * W + x] & 255;
     return blue(214, 10) - blue(214, 22);
   }
   const full = contrast(0),
@@ -139,7 +140,7 @@ test('Gold highlights follow the streak and peak cell positions', () => {
     const gold = [];
     for (let cell = 0; cell < snapshot.rows[0].length * 7; cell++) {
       const x = left + 10 * Math.floor(cell / 7) + 4;
-      const y = 135 + 10 * (cell % 7) + 4;
+      const y = extra + gridTop + 10 * (cell % 7) + 4;
       if ((pixels[y * W + x] >> 16) > 220) gold.push(cell);
     }
     return gold;
@@ -160,12 +161,12 @@ test('Daily activity brightens the matching windows and water from left to right
     const busy = render(counts);
     let windows = 0;
     let reflections = 0;
-    for (let i = 0; i < 208 * W; i++) {
+    for (let i = 0; i < busy.length; i++) {
       if (busy[i] === quiet[i]) continue;
       assert.equal(Math.floor(((i % W) * 30) / W), day);
       const gain = (busy[i] >> 16) - (quiet[i] >> 16);
-      if (i < 112 * W) windows += gain;
-      else if (i < 132 * W) reflections += gain;
+      if (i < (extra + 112) * W) windows += gain;
+      else if (i < (extra + waterEnd) * W) reflections += gain;
       else assert.fail('Lighting changed the calendar');
     }
     assert.ok(windows > 0 && reflections > 0, 'Missing lights for day ' + day);

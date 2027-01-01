@@ -1,19 +1,18 @@
-import { mono } from './font.mjs';
 import { placeRoofs } from './rooftops.mjs';
+import { firstLight, makeHarbor } from './harbor.mjs';
+import {
+  W, H, FPS, FRAMES, extra, gridTop, waterEnd,
+  clamp, smooth, random, mix, TAU, noise, shore, moonX,
+} from './pixels.mjs';
 
-// Baku Noir • Original pixel art of the Caspian waterfront.
-// Each point in this coordinate system is a 2 × 2 block in the final file.
-export const W = 580,
-  H = 234,
-  FRAMES = 375,
-  FPS = 25;
-import { clamp, smooth, random, mix, ramp, TAU, noise, shore, moonX } from './pixels.mjs';
+export { W, H, FPS, FRAMES };
 const { sin, cos, sqrt, floor, abs, min, max, round, pow, PI } = Math;
-let buf = new Uint32Array(W * H);
+// Draw the skyline in its original coordinate system, below the additional sky.
+const buf = new Uint32Array(W * (H - extra));
 function px(x, y, c) {
   x = round(x);
   y = round(y);
-  if (x >= 0 && x < W && y >= 0 && y < H) buf[y * W + x] = c;
+  if (x >= 0 && x < W && y >= 0 && y < H - extra) buf[y * W + x] = c;
 }
 function rect(x, y, w, h, c) {
   x = round(x);
@@ -23,7 +22,7 @@ function rect(x, y, w, h, c) {
   if (w < 1 || h < 1 || x >= W || x + w <= 0) return;
   let l = max(0, x),
     r = min(W, x + w);
-  for (let j = max(0, y); j < min(H, y + h); j++) buf.fill(c, j * W + l, j * W + r);
+  for (let j = max(0, y); j < min(H - extra, y + h); j++) buf.fill(c, j * W + l, j * W + r);
 }
 function line(x, y, a, b, c) {
   const n = max(1, Math.ceil(max(abs(x - a), abs(y - b))));
@@ -246,52 +245,6 @@ function wheelBase() {
   oval(x, y, 2, 2, 0xc99855);
   px(x, y, lemon);
 }
-function label(x, y, txt, c) {
-  for (let ch of txt) {
-    let s = mono[ch];
-    for (let j = 0; j < 7; j++) {
-      if (ch === ',' && j === 6) px(x + 1, y + 7, c);
-      const v = parseInt(s.slice(j * 2, j * 2 + 2), 16);
-      for (let k = 0; k < 5; k++) if ((v >> (4 - k)) & 1) px(x + k, y + j, c);
-    }
-    x += ch === ',' ? 5 : 7;
-  }
-}
-function captions(total) {
-  const hi = 0xfff2cc,
-    sub = 0x9aaebb,
-    accent = 0xedb451;
-  const x = 26,
-    y = 214;
-  rect(x + 1, y, 1, 8, accent);
-  rect(x + 2, y + 4, 3, 1, accent);
-  rect(x + 5, y + 3, 1, 1, accent);
-  rect(x + 6, y + 2, 1, 1, accent);
-  for (const [dx, dy] of [
-    [0, -1],
-    [0, 6],
-    [5, -1],
-  ]) {
-    rect(x + dx, y + dy, 3, 3, accent);
-    px(x + dx + 1, y + dy + 1, ink);
-  }
-  const amount = total.toLocaleString('en-US');
-  label(42, y, amount, hi);
-  label(42 + amount.length * 7 + 3, y, 'CONTRIBUTIONS', sub);
-  const xr = W - 26 - 7 * 8 + 2;
-  let u = xr - 13;
-  oval(u, y + 2, 3, 3, 0xedb451);
-  poly(
-    [
-      [u - 3, y + 3],
-      [u + 3, y + 3],
-      [u, y + 7],
-    ],
-    0xedb451,
-  );
-  oval(u, y + 2, 1, 1, ink);
-  label(xr, y, 'BAKU, AZ', sub);
-}
 function tile(x, y, c, edge, shadow) {
   rect(x + 1, y + 1, 6, 8, shadow);
   rect(x, y + 1, 8, 6, c);
@@ -310,10 +263,10 @@ function clouds(x, y) {
     noise(x / 1.5, y) * 0.03
   );
 }
-function sky() {
+function sky(upper) {
   const rand = random(234);
   const r = 34;
-  for (let y = 0; y <= shore; y++) {
+  for (let y = -extra; y <= shore; y++) {
     for (let x = 0; x < W; x++) {
       const d = Math.hypot(x - moonX, y - moonY);
       const lunar = 1 - smooth((d - r) / 125);
@@ -341,7 +294,8 @@ function sky() {
       const w = smooth((u - 0.49) / 0.23) * smooth((y - 43) / 21);
       c = mix(c, 0x16283e, w * 0.89);
       if (d > r && rand() < 0.03) c = mix(c, 0x8aa7be, 0.06);
-      px(x, y, c);
+      if (y < 0) upper[(extra + y) * W + x] = c;
+      else px(x, y, c);
     }
   }
   // Torn ribbons of high cloud catch the rim light.
@@ -408,7 +362,7 @@ function pinnacle(light, x, y, w, b, lit, shadow, side) {
       if (rand() < 0.46) light(x + i, j, 1, rand() > 0.8 ? 3 : 1, rand() > 0.25 ? 0xc58945 : 0x7296b0);
   }
 }
-function coast(light) {
+function coast(light, weekend) {
   const rand = random(812);
   hillside();
   buildings(
@@ -458,7 +412,7 @@ function coast(light) {
     [0xb18650, 0xf7c36e, 0x56809a, 0x7e7c71],
     0.37,
   );
-  const lightRoofs = placeRoofs({ W, shore, random, mix, smooth, line, rect, px });
+  const lightRoofs = placeRoofs({ W, weekend, shore, random, mix, smooth, line, rect, px });
   tvTower(45, 84);
   flame(light, 161, 38, 61, 36, -1, [0x3d617c, 0x9cbcc5, 0x21425e, 0x071729, 0x061221]);
   flame(light, 100, 14, 84, 41, 1, [0xbdd7dd, 0x658aaa, 0x264961, 0x0a1b2d, 0x05101b]);
@@ -536,40 +490,14 @@ function coast(light) {
   }
   return lightRoofs;
 }
-function water(light) {
+// Reflected windows use the same 30 activity bands as the buildings.
+function waterLights(light) {
   const rand = random(557);
-  const stops = [
-    [112, 0x0f2233],
-    [117, 0x0d1c2a],
-    [135, 0x060d17],
-    [175, 0x060c14],
-    [H, 0x04090f],
-  ];
-  for (let y = shore + 1; y < H; y++) rect(0, y, W, 1, ramp(stops, y));
-  for (let i = 0; i < 580; i++) {
-    const x = floor(rand(0, W)),
-      y = floor(rand(112, 143));
-    rect(x, y, rand(1, 11), 1, mix(buf[y * W + x], 0x668eaa, 0.11 + rand() * 0.2));
-  }
-  for (let i = 0; i < 775; i++) {
-    const x = round(rand(0, W - 1)),
-      v = pow(rand(), 2),
-      y = 112 + floor(v * 18);
-    light(x, y, round(rand(1, 5)), 1, mix(0xd59342, buf[y * W + x], 0.35 + 0.65 * v));
-  }
-  for (const [x, col, width, count] of [
-    [99, 0x97b6c0, 16, 52],
-    [128, 0xd1934b, 16, 60],
-    [153, 0x76a3be, 11, 48],
-    [450, 0xed9f4e, 10, 76],
-    [515, 0xf8ad4e, 15, 50],
-    [290, 0xaccdda, 16, 84],
-  ]) {
-    for (let i = 0; i < count; i++) {
-      const v = rand(),
-        u = round(rand(-width, width) * (v + 0.63));
-      rect(x + u, 112 + v * 22, rand(1, 7), 1, mix(col, 0x0c1926, 0.15 + v * 0.8));
-    }
+  for (let i = 0; i < 490; i++) {
+    const x = floor(rand(0, W));
+    const depth = rand() ** 2;
+    const y = shore + 1 + floor(depth * 22);
+    light(x, y, round(rand(1, 5)), 1, mix(0xd59342, buf[y * W + x], 0.54 + 0.46 * depth));
   }
 }
 
@@ -583,7 +511,10 @@ const spread = [
   '##...#.......',
   '#............',
 ];
-const colors = [0x182432, 0x19453e, 0x1d7660, 0x3fbd84, 0x9af8bc];
+const colors = [0x111e2d, 0x16364c, 0x20617a, 0x349f99, 0x88ebce];
+const stillWater = [0x111e2d, 0x25364c, 0x4a5474, 0xa8797e, 0xffbc85];
+const dawnWater = [0x101a29, 0x19273b, 0x2c3c56, 0x3e4d68, 0x52607a];
+const morningGold = [0xffe6b0, 0xffd896, 0xffcb7b, 0xffbc6d, 0xf6a45f, 0xea8654, 0xd77156];
 const night = [0x101c28, 0x1c3041, 0x29455c, 0x385972, 0x4d7891];
 const amber = [0xffeb9b, 0xffdb76, 0xffcd50, 0xffbc3d, 0xf3ac31, 0xe59a22, 0xcb7a18];
 // The wingtips travel further than the shoulders. The body stays anchored
@@ -654,7 +585,7 @@ function silhouette(row, d, phase) {
   return a + (b - a) * blend;
 }
 const gridLeft = (rows) => round((W - 10 * rows[0].length) / 2) + 1;
-function grid(t, rows) {
+function grid(t, rows, weekend) {
   const n = rows[0].length,
     left = gridLeft(rows);
   const sec = t * 10;
@@ -669,12 +600,12 @@ function grid(t, rows) {
     for (let j = 0; j < 7; j++) {
       const v = rows[j][i];
       if (v === '.') continue;
-      const y = 135 + 10 * j;
+      const y = gridTop + 10 * j;
       const shape = silhouette(j, d, phase) * amount;
       const sheen = pow(max(0, cos(TAU * (t - 0.91) - d * 0.15 + j * 0.16)), 14);
-      const goldLight = mix(amber[j], 0xfff8c4, sheen * 0.55);
+      const goldLight = weekend ? mix(morningGold[j], 0xfff8c4, sheen * 0.45) : mix(amber[j], 0xfff8c4, sheen * 0.55);
       const glow = shape * (1 - shape) * 4;
-      let base = mix(colors[v], night[v], dim);
+      let base = weekend ? mix(stillWater[v], dawnWater[v], dim) : mix(colors[v], night[v], dim);
       base = mix(base, goldLight, shape);
       const edge = mix(base, 0xfffbe7, 0.036 + shape * 0.31 + glow * 0.07);
       tile(x, y, base, edge, mix(0x03080e, 0x884e12, shape));
@@ -683,65 +614,16 @@ function grid(t, rows) {
 }
 
 const accent = 0xffc356,
-  pale = 0xffebaa,
-  white = 0xf1f5ed,
-  silver = 0xa6bdcc;
+  pale = 0xffebaa;
 const backdrop = 0x070f16;
-const statCenter = 326;
-const shortDate = new Intl.DateTimeFormat('en-US', {
-  month: 'short',
-  day: 'numeric',
-  timeZone: 'UTC',
-});
-const stamp = (date) => shortDate.format(new Date(date + 'T00:00:00Z')).toUpperCase();
-const widthOf = (text) => text.length * 7 - 2 * (text.split(',').length - 1);
 
-// The 30 bars sweep left to right across the end and start of the loop.
+// Sweep the most recent thirty districts from left to right.
 function cursor(sec) {
   return (sec < 3 ? sec + 3.06 : sec - 11.94) * 6.65;
 }
 
-function footer(opacity, draw) {
-  if (!opacity) return;
-  if (opacity === 1) return draw();
-  const start = 208 * W;
-  const bottom = buf.slice(start);
-  draw();
-  for (let k = 0; k < bottom.length; k++) {
-    if (buf[start + k] !== bottom[k]) buf[start + k] = mix(bottom[k], buf[start + k], opacity);
-  }
-}
-
-function words(parts) {
-  const width = parts.reduce((sum, [text]) => sum + widthOf(text), 0);
-  let x = statCenter - round(width / 2);
-  for (const [text, color] of parts) {
-    label(x, 214, text, color);
-    x += widthOf(text);
-  }
-}
-
-function recentChart(sec, { recent, monthly }) {
-  const text = monthly.toLocaleString('en-US');
-  const desc = ' IN THE LAST 30 DAYS';
-  const plotWidth = recent.length * 3 + 12;
-  const x = statCenter - round((plotWidth + widthOf(text + desc)) / 2);
-  const rise = sec < 3 ? 1 : clamp((sec - 10.68) / 1.3);
-  const top = max(1, ...recent);
-  recent.forEach((count, i) => {
-    const height = ((12 * count) / top) * smooth((rise * 1.3 - i / recent.length) * 3.3);
-    const h = count && height ? max(1, round(height)) : 0;
-    const bar = count === top ? accent : mix(0x4ba07f, 0x90f1ae, count / top);
-    const light = clamp(1 - abs(cursor(sec) - i) / 2.25);
-    const color = h ? mix(bar, 0xfff8cf, light * 0.88) : 0x385972;
-    rect(x + i * 3, 222 - max(h, 1), 2, max(h, 1), color);
-  });
-  label(x + plotWidth, 214, text, accent);
-  label(x + plotWidth + widthOf(text), 214, desc, silver);
-}
-
 function highlightStreak(sec, opacity, left, rows, streak) {
-  const { length, first, last } = streak;
+  const { length } = streak;
   const step = min(0.098, 2.2 / length);
   for (let i = 0; i < length; i++) {
     const elapsed = sec - 2.96 - i * step;
@@ -751,7 +633,7 @@ function highlightStreak(sec, opacity, left, rows, streak) {
     const week = floor(cell / 7),
       day = cell % 7;
     const x = left + 10 * week,
-      y = 135 + 10 * day;
+      y = gridTop + 10 * day;
     const flash = 1 - smooth((elapsed - 0.1) / 0.42);
     const base = buf[(y + 4) * W + x + 4];
     const color = mix(0xe9a039, 0xffdc76, Number(rows[day][week]) / 4);
@@ -763,18 +645,11 @@ function highlightStreak(sec, opacity, left, rows, streak) {
       mix(backdrop, 0x6c4611, power),
     );
   }
-  footer(opacity, () =>
-    words([
-      ['BEST STREAK ', silver],
-      [length + (length === 1 ? ' DAY' : ' DAYS'), accent],
-      ['   ' + stamp(first) + (length > 1 ? ' → ' + stamp(last) : ''), white],
-    ]),
-  );
 }
 
-function highlightPeak(sec, opacity, left, { cell, count, date }) {
+function highlightPeak(sec, opacity, left, { cell }) {
   const x = left + 10 * floor(cell / 7),
-    y = 135 + 10 * (cell % 7);
+    y = gridTop + 10 * (cell % 7);
   const pulse = (1 + cos((TAU * (sec - 7.53)) / 1.42)) / 2;
   const color = mix(accent, 0xfff3b6, pulse);
   const base = buf[(y + 4) * W + x + 4];
@@ -789,14 +664,6 @@ function highlightPeak(sec, opacity, left, { cell, count, date }) {
       line(u, v, u - 3 * a, v, corner);
       line(u, v, u, v - 3 * b, corner);
     }
-  footer(opacity, () =>
-    words([
-      ['PEAK DAY  ', silver],
-      [stamp(date), white],
-      [' • ' + count.toLocaleString('en-US'), accent],
-      [count === 1 ? ' CONTRIBUTION' : ' CONTRIBUTIONS', silver],
-    ]),
-  );
 }
 
 function paintStats(sec, { rows, stats }) {
@@ -804,10 +671,9 @@ function paintStats(sec, { rows, stats }) {
   const up = (start, duration) => smooth((sec - start) / duration);
   const streak = up(2.68, 0.49) * (1 - up(6.32, 0.55));
   const peak = up(6.91, 0.42) * (1 - up(9.95, 0.62));
-  const recent = stats.peak ? 1 - up(2.14, 0.49) + up(10.62, 0.66) : 1;
   if (stats.peak && (streak || peak)) {
     const darken = 0.285 * max(streak, peak);
-    for (let y = 134; y < 204; y++)
+    for (let y = gridTop - 1; y < gridTop + 69; y++)
       for (let x = left; x < W - left; x++) {
         const k = y * W + x;
         buf[k] = mix(buf[k], backdrop, darken);
@@ -815,7 +681,6 @@ function paintStats(sec, { rows, stats }) {
     if (streak) highlightStreak(sec, streak, left, rows, stats.streak);
     if (peak) highlightPeak(sec, peak, left, stats.peak);
   }
-  footer(recent, () => recentChart(sec, stats));
 }
 
 function searchlight(x, y, angle, spread, power, sky) {
@@ -912,11 +777,11 @@ const stencil = batStencil();
 const lampX = 173,
   lampY = 52;
 
-function signal(t, sky) {
+function signal(t, sky, weekend) {
   const a = t * TAU;
   // The light softens behind a passing cloud, then comes up just
   // before the gold wings open in the calendar.
-  const strength = 1 - 0.67 * smooth((t - 0.12) / 0.11) * (1 - smooth((t - 0.61) / 0.08));
+  const strength = weekend ? 0 : 1 - 0.67 * smooth((t - 0.12) / 0.11) * (1 - smooth((t - 0.61) / 0.08));
   const cx = 214 + 2.1 * sin(a),
     cy = 21.8 + 0.78 * sin(a * 2 + 0.15);
   const dx = cx - lampX,
@@ -1085,11 +950,11 @@ function watcher(t) {
   line(161, 33, 161, 36, 0x456279);
 }
 
-function motion(t, sky, lightRoofs) {
+function motion(t, sky, lightRoofs, weekend) {
   const rand = random(2052);
-  signal(t, sky);
-  searchlight(423, 78, -0.43 - 0.49 * sin(TAU * t + 1.35), 17, 0.42, sky);
-  searchlight(463, 72, 0.29 + 0.31 * sin(TAU * t * 2 + 1.7), 12, 0.26, sky);
+  signal(t, sky, weekend);
+  if (!weekend) searchlight(423, 78, -0.43 - 0.49 * sin(TAU * t + 1.35), 17, 0.42, sky);
+  if (!weekend) searchlight(463, 72, 0.29 + 0.31 * sin(TAU * t * 2 + 1.7), 12, 0.26, sky);
   // The lamps have different electrical phases.
   for (const [x, y, offset] of [
     [45, 16, 0],
@@ -1119,30 +984,8 @@ function motion(t, sky, lightRoofs) {
     if (f > 0.52 && buf[k] < 0x24364c)
       px(x, y, mix(buf[k], i % 2 === 0 ? 0xffcf72 : 0xa5c2d3, (f - 0.52) * 1.9));
   }
-  // Wind-driven capillary waves in the reflections.
-  for (let i = 0; i < 171; i++) {
-    const y = round(rand(112, 130)),
-      x = i < 110 ? rand(0, W) : moonX + rand(-1, 1) * (y - 101);
-    const phase = TAU * (rand() + t * (2 + (i % 5)));
-    const len = round((1 + cos(phase)) * (i < 110 ? 1.3 : 2.8));
-    if (len > 0)
-      rect(
-        x + sin(phase) * 2,
-        y,
-        len,
-        1,
-        i < 110
-          ? i % 3 === 0
-            ? 0xb47d3c
-            : 0x324c65
-          : y < 119
-            ? 0xbac9ca
-            : y < 124
-              ? 0x7f9eae
-              : 0x47657d,
-      );
-  }
   lightRoofs(buf, (t * FRAMES) / FPS, t);
+  if (weekend) return;
   // Three planes of soft rain. Every drop wraps after a whole number of trips.
   for (let i = 0; i < 198; i++) {
     const layer = i % 3;
@@ -1162,31 +1005,33 @@ function motion(t, sky, lightRoofs) {
     }
   }
 }
-export function makeScene(data) {
-  buf = new Uint32Array(W * H);
-  sky();
+export function makeScene(data, mode = 'weekday') {
+  const weekend = mode === 'weekend';
+  const upper = new Uint32Array(W * extra);
+  buf.fill(0x060d17);
+  if (weekend) firstLight(buf, upper);
+  else sky(upper);
   const skyBuffer = buf.slice();
   const { light, illuminate } = cityLights(data.stats.recent);
-  const lightRoofs = coast(light);
-  water(light);
-  for (let y = 122; y < 144; y++) {
-    for (let x = 0; x < W; x++) {
-      const k = y * W + x;
-      buf[k] = mix(buf[k], 0x060d17, smooth((y - 122) / 12));
-    }
-  }
-  captions(data.total);
+  const lightRoofs = coast(light, weekend);
   const base = buf.slice();
+  const finish = makeHarbor(base, skyBuffer, upper, weekend);
+  buf.set(base);
+  waterLights(light);
+  base.set(buf.subarray(112 * W, waterEnd * W), 112 * W);
+
   return function frame(i) {
-    const t = ((i + FRAMES) % FRAMES) / FRAMES;
+    // The ferry takes two skyline cycles to cross the bay.
+    const t = (i % FRAMES) / FRAMES;
     const sec = (t * FRAMES) / FPS;
+    const seconds = (i % (2 * FRAMES)) / FPS;
     buf.set(base);
     illuminate(sec);
-    motion(t, skyBuffer, lightRoofs);
-    // Hold the grid clear for the two record highlights, preserving the speed of both strokes.
-    const gridTime = sec < 3.26 ? sec : sec < 9.53 ? 3.26 + ((sec - 3.26) * 1.27) / 6.27 : sec - 5;
-    grid(gridTime / 10, data.rows);
-    paintStats(sec, data);
-    return buf;
+    motion(t, skyBuffer, lightRoofs, weekend);
+    // On weekdays hold the calendar open for the streak and peak highlights.
+    const gridTime = weekend ? seconds / 3 : sec < 3.26 ? sec : sec < 9.53 ? 3.26 + ((sec - 3.26) * 1.27) / 6.27 : sec - 5;
+    grid(gridTime / 10, data.rows, weekend);
+    if (!weekend) paintStats(sec, data);
+    return finish(buf, seconds, t);
   };
 }
