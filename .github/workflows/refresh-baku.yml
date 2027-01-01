@@ -1,0 +1,49 @@
+name: Refresh Baku Noir
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 04:37 in Baku (UTC+4)
+    - cron: '37 0 * * *'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/refresh-baku.yml'
+      - 'baku-art/**'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-baku-noir
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.ref_name == github.event.repository.default_branch && github.repository == 'mammadmammadli/mammadmammadli'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install locked dependencies and test the calendar
+        working-directory: baku-art
+        run: |
+          npm ci --ignore-scripts --no-fund --no-audit
+          npm test
+      - name: Render the public contribution calendar
+        working-directory: baku-art
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npm run refresh
+      - name: Commit only changed artwork
+        run: |
+          git add -- assets/baku-noir.gif assets/baku-noir.png
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Refresh Baku contribution banner"
+          git push

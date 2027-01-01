@@ -1,0 +1,17 @@
+{
+  "name": "baku-noir",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "render": "node render.mjs",
+    "refresh": "node render.mjs --refresh",
+    "test": "node --test calendar.test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "omggif": "1.0.10",
+    "pngjs": "7.0.0"
+  }
+}
