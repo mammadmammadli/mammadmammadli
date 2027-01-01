@@ -1,3 +1,4 @@
+import { skyline } from './skyline.mjs';
 import { renderBar } from './bar.mjs';
 import { readTrack, tokenRequest } from './spotify.mjs';
 
@@ -43,8 +44,10 @@ function responseFor(request, card) {
 export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
-    if (!['/bar.svg', '/listen'].includes(path)) return new Response('Not found', { status: 404 });
+    if (!['/bar.svg', '/listen', '/baku.gif', '/baku.png'].includes(path))
+      return new Response('Not found', { status: 404 });
     if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405 });
+    if (path === '/baku.gif' || path === '/baku.png') return skyline(request);
     if (!env.SPOTIFY_GRANT) return responseFor(request, null);
     const radio = env.RADIO.get(env.RADIO.idFromName('profile'));
     return radio.fetch(request);

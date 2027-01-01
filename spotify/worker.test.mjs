@@ -27,7 +27,7 @@ const token = () =>
     refresh_token: 'private-rotation',
   });
 
-test('Only two public read routes exist and the disconnected strip is empty', async () => {
+test('Unknown routes and writes fail and the disconnected strip is empty', async () => {
   assert.equal((await app.fetch(new Request('https://profile.example/token'), {})).status, 404);
   assert.equal((await app.fetch(new Request(image, { method: 'POST' }), {})).status, 405);
   assert.match(await (await app.fetch(image, {})).text(), /height="1"/);
